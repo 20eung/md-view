@@ -1,0 +1,704 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Markdown Previewer</title>
+  <!-- favicon -->
+  <link rel="icon" type="image/svg+xml" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.svg">
+  <link rel="icon" type="image/png" sizes="16x16" href="favicon.svg">
+  <link rel="apple-touch-icon" sizes="180x180" href="favicon.svg">
+  <style>
+    /* 1. Reset / Base */
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      overflow: hidden;
+    }
+
+    /* 2. Layout */
+    .app-header {
+      display: flex;
+      align-items: center;
+      padding: 0 16px;
+      height: 44px;
+      background: #181825;
+      border-bottom: 1px solid #313244;
+      flex-shrink: 0;
+    }
+
+    .app-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: #89b4fa;
+      letter-spacing: 0.5px;
+    }
+
+    .panels {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+    }
+
+    /* 3. Panel */
+    .editor-panel,
+    .preview-panel {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .editor-panel {
+      flex: none;
+      width: 50%;
+    }
+
+    .preview-panel {
+      flex: 1;
+    }
+
+    /* 7. Resizer */
+    .resizer {
+      width: 5px;
+      flex-shrink: 0;
+      background: #313244;
+      cursor: col-resize;
+      transition: background 0.15s;
+      position: relative;
+    }
+
+    .resizer:hover,
+    .resizer.dragging {
+      background: #89b4fa;
+    }
+
+    .resizer::after {
+      content: '';
+      position: absolute;
+      inset: 0 -4px;
+    }
+
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 12px;
+      height: 36px;
+      background: #181825;
+      border-bottom: 1px solid #313244;
+      flex-shrink: 0;
+    }
+
+    .panel-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: #a6adc8;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+    }
+
+    /* 4. Editor */
+    .editor-wrapper {
+      display: flex;
+      flex: 1;
+      overflow: hidden;
+      background: #1e1e2e;
+    }
+
+    .line-numbers {
+      padding: 12px 8px 12px 12px;
+      background: #181825;
+      color: #585b70;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      text-align: right;
+      user-select: none;
+      overflow: hidden;
+      min-width: 48px;
+      border-right: 1px solid #313244;
+      white-space: pre;
+    }
+
+    textarea#editor {
+      flex: 1;
+      padding: 12px;
+      background: #1e1e2e;
+      color: #cdd6f4;
+      font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      border: none;
+      outline: none;
+      resize: none;
+      overflow-y: auto;
+      overflow-x: auto;
+      white-space: pre;
+      tab-size: 2;
+    }
+
+    textarea#editor::selection {
+      background: #45475a;
+    }
+
+    textarea#editor::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+
+    textarea#editor::-webkit-scrollbar-track {
+      background: #181825;
+    }
+
+    textarea#editor::-webkit-scrollbar-thumb {
+      background: #45475a;
+      border-radius: 4px;
+    }
+
+    /* 5. Preview */
+    iframe#preview {
+      flex: 1;
+      border: none;
+      background: #fff;
+    }
+
+    /* 6. Buttons */
+    .copy-btn {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      padding: 4px 10px;
+      background: #313244;
+      color: #cdd6f4;
+      border: 1px solid #45475a;
+      border-radius: 5px;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s;
+    }
+
+    .copy-btn:hover {
+      background: #45475a;
+      border-color: #585b70;
+    }
+
+    .copy-btn.copied {
+      background: #a6e3a1;
+      color: #1e1e2e;
+      border-color: #a6e3a1;
+    }
+
+    .copy-btn svg {
+      width: 12px;
+      height: 12px;
+      flex-shrink: 0;
+    }
+  </style>
+</head>
+<body>
+
+  <header class="app-header">
+    <span class="app-title">Markdown Previewer</span>
+  </header>
+
+  <main class="panels">
+
+    <!-- 왼쪽: Markdown 에디터 패널 -->
+    <section class="editor-panel">
+      <div class="panel-header">
+        <span class="panel-title">Markdown 에디터</span>
+        <button class="copy-btn" id="copyEditorBtn" aria-label="에디터 내용 전체 복사">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/>
+            <path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/>
+          </svg>
+          복사
+        </button>
+      </div>
+      <div class="editor-wrapper">
+        <div class="line-numbers" id="lineNumbers" aria-hidden="true">1</div>
+        <textarea
+          id="editor"
+          spellcheck="false"
+          autocorrect="off"
+          autocapitalize="off"
+          aria-label="Markdown 코드 입력"
+        ></textarea>
+      </div>
+    </section>
+
+    <!-- 가운데 드래그 구분선 -->
+    <div class="resizer" id="resizer" role="separator" aria-label="패널 너비 조절"></div>
+
+    <!-- 오른쪽: 미리보기 패널 -->
+    <section class="preview-panel">
+      <div class="panel-header">
+        <span class="panel-title">미리보기</span>
+        <button class="copy-btn" id="copyPreviewBtn" aria-label="미리보기 HTML 소스 복사">
+          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+            <path d="M0 6.75C0 5.784.784 5 1.75 5h1.5a.75.75 0 0 1 0 1.5h-1.5a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-1.5a.75.75 0 0 1 1.5 0v1.5A1.75 1.75 0 0 1 9.25 16h-7.5A1.75 1.75 0 0 1 0 14.25Z"/>
+            <path d="M5 1.75C5 .784 5.784 0 6.75 0h7.5C15.216 0 16 .784 16 1.75v7.5A1.75 1.75 0 0 1 14.25 11h-7.5A1.75 1.75 0 0 1 5 9.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h7.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/>
+          </svg>
+          복사
+        </button>
+      </div>
+      <iframe id="preview" title="Markdown 미리보기"></iframe>
+    </section>
+
+  </main>
+
+  <script>
+    const DEBOUNCE_DELAY = 300
+    const COPY_FEEDBACK_MS = 1500
+
+    // --- Utilities ---
+
+    function debounce(fn, delay) {
+      let timer = null
+      return function (...args) {
+        clearTimeout(timer)
+        timer = setTimeout(() => fn.apply(this, args), delay)
+      }
+    }
+
+    async function copyToClipboard(text) {
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(text)
+      } else {
+        const ta = document.createElement('textarea')
+        ta.value = text
+        ta.style.position = 'fixed'
+        ta.style.opacity = '0'
+        document.body.appendChild(ta)
+        ta.focus()
+        ta.select()
+        document.execCommand('copy')
+        document.body.removeChild(ta)
+      }
+    }
+
+    function showCopiedFeedback(btn) {
+      const originalChildren = Array.from(btn.childNodes).map(n => n.cloneNode(true))
+
+      while (btn.firstChild) btn.removeChild(btn.firstChild)
+
+      const ns = 'http://www.w3.org/2000/svg'
+      const svg = document.createElementNS(ns, 'svg')
+      svg.setAttribute('viewBox', '0 0 16 16')
+      svg.setAttribute('fill', 'currentColor')
+      svg.setAttribute('aria-hidden', 'true')
+      svg.style.width = '12px'
+      svg.style.height = '12px'
+      svg.style.flexShrink = '0'
+      const path = document.createElementNS(ns, 'path')
+      path.setAttribute('d', 'M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.75.75 0 0 1 1.06-1.06L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z')
+      svg.appendChild(path)
+      btn.appendChild(svg)
+      btn.appendChild(document.createTextNode(' 복사됨!'))
+
+      btn.classList.add('copied')
+
+      setTimeout(() => {
+        while (btn.firstChild) btn.removeChild(btn.firstChild)
+        originalChildren.forEach(n => btn.appendChild(n))
+        btn.classList.remove('copied')
+      }, COPY_FEEDBACK_MS)
+    }
+
+    // --- Markdown Parser ---
+
+    function escapeHtml(str) {
+      return str
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+    }
+
+    function parseInline(text) {
+      // 인라인 코드: `code`
+      text = text.replace(/`([^`]+)`/g, (_, code) => '<code>' + escapeHtml(code) + '</code>')
+      // 굵게 + 기울임: ***text***
+      text = text.replace(/\*\*\*(.+?)\*\*\*/g, '<strong><em>$1</em></strong>')
+      // 굵게: **text**
+      text = text.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      // 기울임: *text* (단, ** 제외)
+      text = text.replace(/\*([^*\n]+)\*/g, '<em>$1</em>')
+      // 굵게 (__ 방식)
+      text = text.replace(/__(.+?)__/g, '<strong>$1</strong>')
+      // 기울임 (_ 방식)
+      text = text.replace(/_([^_\n]+)_/g, '<em>$1</em>')
+      // 취소선: ~~text~~
+      text = text.replace(/~~(.+?)~~/g, '<del>$1</del>')
+      // 이미지: ![alt](url)
+      text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => '<img src="' + escapeHtml(url) + '" alt="' + escapeHtml(alt) + '" style="max-width:100%">')
+      // 링크: [text](url)
+      text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, url) => '<a href="' + escapeHtml(url) + '" target="_blank" rel="noopener">' + label + '</a>')
+      return text
+    }
+
+    function parseMarkdown(md) {
+      const lines = md.split('\n')
+      const output = []
+      let i = 0
+
+      while (i < lines.length) {
+        const line = lines[i]
+
+        // 코드 블록: ```...```
+        if (/^```/.test(line)) {
+          const lang = line.slice(3).trim()
+          const codeLines = []
+          i++
+          while (i < lines.length && !/^```/.test(lines[i])) {
+            codeLines.push(escapeHtml(lines[i]))
+            i++
+          }
+          output.push('<pre><code' + (lang ? ' class="language-' + escapeHtml(lang) + '"' : '') + '>' + codeLines.join('\n') + '</code></pre>')
+          i++
+          continue
+        }
+
+        // 수평선: ---, ***, ___
+        if (/^(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) {
+          output.push('<hr>')
+          i++
+          continue
+        }
+
+        // 제목: # ~ ######
+        const headingMatch = line.match(/^(#{1,6})\s+(.+)/)
+        if (headingMatch) {
+          const level = headingMatch[1].length
+          output.push('<h' + level + '>' + parseInline(headingMatch[2]) + '</h' + level + '>')
+          i++
+          continue
+        }
+
+        // 인용구: > text (연속 줄 처리)
+        if (/^>\s?/.test(line)) {
+          const quoteLines = []
+          while (i < lines.length && /^>\s?/.test(lines[i])) {
+            quoteLines.push(lines[i].replace(/^>\s?/, ''))
+            i++
+          }
+          output.push('<blockquote>' + parseMarkdown(quoteLines.join('\n')) + '</blockquote>')
+          continue
+        }
+
+        // 순서 없는 목록: - item 또는 * item
+        if (/^(\s*)([-*+])\s+/.test(line)) {
+          const listLines = []
+          while (i < lines.length && /^(\s*)([-*+])\s+/.test(lines[i])) {
+            listLines.push(lines[i].replace(/^(\s*)([-*+])\s+/, ''))
+            i++
+          }
+          const items = listLines.map(l => '<li>' + parseInline(l) + '</li>').join('')
+          output.push('<ul>' + items + '</ul>')
+          continue
+        }
+
+        // 순서 있는 목록: 1. item
+        if (/^\d+\.\s+/.test(line)) {
+          const listLines = []
+          while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+            listLines.push(lines[i].replace(/^\d+\.\s+/, ''))
+            i++
+          }
+          const items = listLines.map(l => '<li>' + parseInline(l) + '</li>').join('')
+          output.push('<ol>' + items + '</ol>')
+          continue
+        }
+
+        // 빈 줄: 무시
+        if (line.trim() === '') {
+          i++
+          continue
+        }
+
+        // 단락: 연속된 일반 텍스트 줄을 하나의 <p>로
+        const paraLines = []
+        while (i < lines.length && lines[i].trim() !== '' && !/^(#{1,6}|>|[-*+]|\d+\.|```|(-{3,}|\*{3,}|_{3,})\s*$)/.test(lines[i])) {
+          paraLines.push(lines[i])
+          i++
+        }
+        if (paraLines.length > 0) {
+          output.push('<p>' + parseInline(paraLines.join(' ')) + '</p>')
+        }
+      }
+
+      return output.join('\n')
+    }
+
+    function wrapHtml(bodyContent) {
+      return `<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<style>
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.7;
+    color: #24292f;
+    max-width: 800px;
+    margin: 0 auto;
+    padding: 32px 24px 64px;
+    word-wrap: break-word;
+  }
+  h1, h2, h3, h4, h5, h6 {
+    margin-top: 24px;
+    margin-bottom: 12px;
+    font-weight: 600;
+    line-height: 1.3;
+    color: #1f2328;
+  }
+  h1 { font-size: 2em; border-bottom: 1px solid #d0d7de; padding-bottom: 8px; }
+  h2 { font-size: 1.5em; border-bottom: 1px solid #d0d7de; padding-bottom: 6px; }
+  h3 { font-size: 1.25em; }
+  h4 { font-size: 1em; }
+  h5 { font-size: 0.875em; }
+  h6 { font-size: 0.85em; color: #636c76; }
+  p { margin-top: 0; margin-bottom: 16px; }
+  a { color: #0969da; text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  strong { font-weight: 600; }
+  em { font-style: italic; }
+  del { text-decoration: line-through; color: #636c76; }
+  code {
+    font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', Menlo, monospace;
+    font-size: 0.875em;
+    background: #f6f8fa;
+    border: 1px solid #d0d7de;
+    border-radius: 4px;
+    padding: 2px 6px;
+  }
+  pre {
+    background: #f6f8fa;
+    border: 1px solid #d0d7de;
+    border-radius: 6px;
+    padding: 16px;
+    overflow-x: auto;
+    margin-bottom: 16px;
+    font-size: 0.875em;
+    line-height: 1.5;
+  }
+  pre code {
+    background: none;
+    border: none;
+    padding: 0;
+    font-size: 1em;
+    white-space: pre;
+  }
+  blockquote {
+    margin: 0 0 16px;
+    padding: 0 16px;
+    color: #636c76;
+    border-left: 4px solid #d0d7de;
+  }
+  blockquote p { margin-bottom: 4px; }
+  ul, ol {
+    margin-top: 0;
+    margin-bottom: 16px;
+    padding-left: 2em;
+  }
+  li { margin-bottom: 4px; }
+  hr {
+    border: none;
+    border-top: 1px solid #d0d7de;
+    margin: 24px 0;
+  }
+  img { max-width: 100%; height: auto; }
+  table {
+    border-collapse: collapse;
+    margin-bottom: 16px;
+    width: 100%;
+  }
+  th, td {
+    border: 1px solid #d0d7de;
+    padding: 6px 13px;
+  }
+  th { background: #f6f8fa; font-weight: 600; }
+</style>
+</head>
+<body>${bodyContent}</body>
+</html>`
+    }
+
+    // --- Core Logic ---
+
+    function updateLineNumbers() {
+      const editor = document.getElementById('editor')
+      const lineNums = document.getElementById('lineNumbers')
+      const lineCount = editor.value.split('\n').length
+      lineNums.textContent = Array.from({ length: lineCount }, (_, i) => i + 1).join('\n')
+      lineNums.scrollTop = editor.scrollTop
+    }
+
+    function updatePreview() {
+      const editor = document.getElementById('editor')
+      const preview = document.getElementById('preview')
+      const html = parseMarkdown(editor.value)
+      preview.srcdoc = wrapHtml(html)
+    }
+
+    // --- Event Handlers ---
+
+    const debouncedUpdate = debounce(updatePreview, DEBOUNCE_DELAY)
+
+    function onEditorInput() {
+      updateLineNumbers()
+      debouncedUpdate()
+    }
+
+    function onEditorScroll() {
+      const editor = document.getElementById('editor')
+      const lineNums = document.getElementById('lineNumbers')
+      lineNums.scrollTop = editor.scrollTop
+    }
+
+    async function onCopyEditorClick() {
+      const editor = document.getElementById('editor')
+      const btn = document.getElementById('copyEditorBtn')
+      await copyToClipboard(editor.value)
+      showCopiedFeedback(btn)
+    }
+
+    async function onCopyPreviewClick() {
+      const preview = document.getElementById('preview')
+      const btn = document.getElementById('copyPreviewBtn')
+
+      try {
+        const doc = preview.contentDocument
+        const html = doc ? doc.documentElement.outerHTML : preview.srcdoc
+        const plainText = doc ? doc.body.innerText : ''
+
+        if (navigator.clipboard && window.ClipboardItem) {
+          await navigator.clipboard.write([
+            new ClipboardItem({
+              'text/html': new Blob([html], { type: 'text/html' }),
+              'text/plain': new Blob([plainText], { type: 'text/plain' })
+            })
+          ])
+        } else {
+          await copyToClipboard(html)
+        }
+      } catch (_) {
+        await copyToClipboard(preview.srcdoc || '')
+      }
+
+      showCopiedFeedback(btn)
+    }
+
+    // --- Resizer ---
+
+    function initResizer() {
+      const resizer = document.getElementById('resizer')
+      const editorPanel = document.querySelector('.editor-panel')
+      const panels = document.querySelector('.panels')
+      let startX = 0
+      let startWidth = 0
+
+      resizer.addEventListener('mousedown', (e) => {
+        startX = e.clientX
+        startWidth = editorPanel.offsetWidth
+        resizer.classList.add('dragging')
+        document.body.style.cursor = 'col-resize'
+        document.body.style.userSelect = 'none'
+
+        function onMouseMove(e) {
+          const delta = e.clientX - startX
+          const panelsWidth = panels.offsetWidth
+          const minWidth = 150
+          const maxWidth = panelsWidth - 155
+          const newWidth = Math.min(Math.max(startWidth + delta, minWidth), maxWidth)
+          editorPanel.style.width = newWidth + 'px'
+        }
+
+        function onMouseUp() {
+          resizer.classList.remove('dragging')
+          document.body.style.cursor = ''
+          document.body.style.userSelect = ''
+          document.removeEventListener('mousemove', onMouseMove)
+          document.removeEventListener('mouseup', onMouseUp)
+        }
+
+        document.addEventListener('mousemove', onMouseMove)
+        document.addEventListener('mouseup', onMouseUp)
+      })
+    }
+
+    // --- Init ---
+
+    function init() {
+      const editor = document.getElementById('editor')
+
+      const sampleMD = [
+        '# Markdown Previewer',
+        '',
+        '왼쪽 에디터에 **마크다운** 코드를 입력하면 오른쪽에 실시간으로 미리보기가 표시됩니다.',
+        '',
+        '## 텍스트 서식',
+        '',
+        '**굵게**, *기울임*, ~~취소선~~, `인라인 코드`',
+        '',
+        '## 목록',
+        '',
+        '- 항목 1',
+        '- 항목 2',
+        '- 항목 3',
+        '',
+        '1. 첫 번째',
+        '2. 두 번째',
+        '3. 세 번째',
+        '',
+        '## 코드 블록',
+        '',
+        '```javascript',
+        'function hello(name) {',
+        '  console.log(`Hello, ${name}!`)',
+        '}',
+        '```',
+        '',
+        '## 인용구',
+        '',
+        '> Ctrl+A 로 전체 선택 후 새 마크다운을 붙여넣어 보세요.',
+        '',
+        '## 링크',
+        '',
+        '[GitHub](https://github.com)',
+        '',
+        '---',
+        '',
+        '수평선 위에 내용이 표시됩니다.'
+      ].join('\n')
+
+      editor.value = sampleMD
+
+      editor.addEventListener('input', onEditorInput)
+      editor.addEventListener('scroll', onEditorScroll)
+      document.getElementById('copyEditorBtn').addEventListener('click', onCopyEditorClick)
+      document.getElementById('copyPreviewBtn').addEventListener('click', onCopyPreviewClick)
+
+      updateLineNumbers()
+      updatePreview()
+      initResizer()
+    }
+
+    document.addEventListener('DOMContentLoaded', init)
+  </script>
+
+</body>
+</html>
